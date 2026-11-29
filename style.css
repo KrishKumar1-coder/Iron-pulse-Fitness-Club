@@ -3178,6 +3178,7 @@ body.scroll-locked {
   width: 100%;
   aspect-ratio: 4 / 5;
   max-height: 480px;
+  touch-action: pan-y;
 }
 
 .trainer-stack-card {
@@ -3191,6 +3192,10 @@ body.scroll-locked {
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle);
   transform-origin: bottom center;
   will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
   user-select: none;
 }
 

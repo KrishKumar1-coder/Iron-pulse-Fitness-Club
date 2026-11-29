@@ -12,9 +12,10 @@ document.addEventListener('DOMContentLoaded', () => {
   gsap.registerPlugin(ScrollTrigger);
 
   const isTouchDevice = ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.innerWidth <= 768;
+  const isInstagramIAB = /Instagram|FBAN|FBAV/i.test(navigator.userAgent || '');
 
   let lenis = null;
-  if (!isTouchDevice && typeof Lenis !== 'undefined') {
+  if (!isTouchDevice && !isInstagramIAB && typeof Lenis !== 'undefined') {
     lenis = new Lenis({
       duration: 1.2,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
@@ -1095,10 +1096,17 @@ document.addEventListener('DOMContentLoaded', () => {
       currentTrainerIdx = (index + trainersData.length) % trainersData.length;
       const data = trainersData[currentTrainerIdx];
 
-      // Card Stack Physical Animation with ultra-smooth easing
+      // Card Stack Physical Animation with ultra-smooth easing (WebView & IAB overlap-proof)
       stackCards.forEach((card, idx) => {
         const offset = (idx - currentTrainerIdx + trainersData.length) % trainersData.length;
         const cfg = stackConfigs[offset];
+
+        gsap.killTweensOf(card);
+        gsap.set(card, {
+          zIndex: cfg.zIndex,
+          transformOrigin: 'bottom center',
+          force3D: true
+        });
 
         if (direction === 'init') {
           gsap.set(card, {
@@ -1107,24 +1115,52 @@ document.addEventListener('DOMContentLoaded', () => {
             x: cfg.x,
             y: cfg.y,
             opacity: cfg.opacity,
-            zIndex: cfg.zIndex,
-            boxShadow: cfg.shadow,
-            transformOrigin: 'bottom center'
+            boxShadow: cfg.shadow
           });
+        } else if (isInstagramIAB) {
+          // Instagram / Meta In-App Browser safe transition:
+          // Avoids animating box-shadow & overlapping z-index frames in WebView compositor
+          gsap.set(card, { boxShadow: cfg.shadow });
+          if (offset === 0) {
+            gsap.fromTo(card,
+              { y: -12, scale: 0.98, opacity: 0.9 },
+              {
+                rotation: 0,
+                scale: 1,
+                x: 0,
+                y: 0,
+                opacity: 1,
+                duration: 0.35,
+                ease: 'power2.out',
+                force3D: true
+              }
+            );
+          } else {
+            gsap.to(card, {
+              rotation: cfg.rotation,
+              scale: cfg.scale,
+              x: cfg.x,
+              y: cfg.y,
+              opacity: cfg.opacity,
+              duration: 0.35,
+              ease: 'power2.out',
+              force3D: true
+            });
+          }
         } else if (offset === 0) {
           // Active incoming card: Buttery smooth elevation float & settle
           gsap.fromTo(card,
-            { y: -24, scale: 0.96, opacity: 0.85, zIndex: 45 },
+            { y: -24, scale: 0.96, opacity: 0.85 },
             {
               rotation: 0,
               scale: 1,
               x: 0,
               y: 0,
               opacity: 1,
-              zIndex: 40,
               boxShadow: cfg.shadow,
               duration: 0.75,
-              ease: 'power2.out'
+              ease: 'power2.out',
+              force3D: true
             }
           );
         } else {
@@ -1135,10 +1171,10 @@ document.addEventListener('DOMContentLoaded', () => {
             x: cfg.x,
             y: cfg.y,
             opacity: cfg.opacity,
-            zIndex: cfg.zIndex,
             boxShadow: cfg.shadow,
             duration: 0.75,
-            ease: 'power2.out'
+            ease: 'power2.out',
+            force3D: true
           });
         }
       });
@@ -1146,10 +1182,12 @@ document.addEventListener('DOMContentLoaded', () => {
       // Animate Info Panel with smooth fluid transition
       if (trainerFacultyEl) trainerFacultyEl.textContent = data.faculty;
       if (trainerNameEl) {
+        gsap.killTweensOf(trainerNameEl);
         gsap.fromTo(trainerNameEl, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out' });
         trainerNameEl.textContent = data.name;
       }
       if (trainerDesignationEl) {
+        gsap.killTweensOf(trainerDesignationEl);
         gsap.fromTo(trainerDesignationEl, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.5, delay: 0.05, ease: 'power2.out' });
         trainerDesignationEl.textContent = data.designation;
       }
@@ -1238,10 +1276,39 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
-    // Pause on hover, resume on leave
+    // Pause on hover, resume on leave + Touch Swipe Support on Mentors Card Stack
     if (animatedTrainers) {
       animatedTrainers.addEventListener('mouseenter', stopTrainerTimer);
       animatedTrainers.addEventListener('mouseleave', startTrainerTimer);
+    }
+
+    const trainerImageStack = document.getElementById('trainerImageStack');
+    if (trainerImageStack) {
+      let tTouchStartX = 0;
+      let tTouchStartY = 0;
+
+      trainerImageStack.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        tTouchStartX = e.touches[0].clientX;
+        tTouchStartY = e.touches[0].clientY;
+        stopTrainerTimer();
+      }, { passive: true });
+
+      trainerImageStack.addEventListener('touchend', (e) => {
+        if (e.changedTouches.length !== 1) return;
+        const diffX = tTouchStartX - e.changedTouches[0].clientX;
+        const diffY = tTouchStartY - e.changedTouches[0].clientY;
+        if (Math.abs(diffX) > 35 && Math.abs(diffX) > Math.abs(diffY) * 1.2) {
+          if (diffX > 0) nextTrainer();
+          else prevTrainer();
+        } else {
+          startTrainerTimer();
+        }
+      }, { passive: true });
+
+      trainerImageStack.addEventListener('touchcancel', () => {
+        startTrainerTimer();
+      }, { passive: true });
     }
 
     // Guaranteed Startup: Render immediately on page load & start auto-cycle
